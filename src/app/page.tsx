@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Lightbulb, Rocket, Users, CheckCircle } from "lucide-react";
+import { ArrowRight, Lightbulb, Rocket, Users, CheckCircle, BookOpen } from "lucide-react";
 import { LogoLight } from "@/components/Logo";
 
 export default function HomePage() {

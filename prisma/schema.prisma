@@ -1,0 +1,303 @@
+// Prisma Schema для CourseGenie.AI
+// База данных: PostgreSQL (через Supabase)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ===== ПОЛЬЗОВАТЕЛИ И АУТЕНТИФИКАЦИЯ =====
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Тарифный план
+  subscription  Subscription?
+  
+  // Курсы пользователя
+  courses       Course[]
+  
+  // Ответы на вопросы распаковки
+  responses     QuestionnaireResponse[]
+  
+  // Настройки уведомлений
+  notifications NotificationSettings?
+  
+  @@map("users")
+}
+
+model Subscription {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Тарифы: BASIC, CURATOR, METHODOLOGIST
+  plan             String   @default("BASIC")
+  status           String   @default("active") // active, canceled, expired
+  
+  // Финансы
+  amount           Float    // $100, $150, $250
+  currency         String   @default("USD") // USD, KZT, RUB
+  
+  // Даты
+  startDate        DateTime @default(now())
+  endDate          DateTime? // null = активная подписка
+  nextBillingDate  DateTime?
+  
+  // Платежный провайдер
+  paymentProvider  String   // kaspi_pay, stripe, manual
+  paymentId        String?  // ID транзакции
+  
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  
+  @@map("subscriptions")
+}
+
+// ===== КУРСЫ И ОБРАЗОВАТЕЛЬНЫЕ ПРОДУКТЫ =====
+
+model Course {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Основная информация
+  title       String
+  description String? 
+  format      String   // online_course, webinar, intensive, marathon, community, coaching, etc.
+  
+  // Целевая аудитория
+  targetAudience String?
+  
+  // Статус создания курса
+  status      String   @default("draft") // draft, structure_ready, content_ready, published
+  
+  // Шаги создания (прогресс по 6 шагам)
+  step1Completed Boolean @default(false) // Распаковка
+  step2Completed Boolean @default(false) // Аудитория
+  step3Completed Boolean @default(false) // Рынок
+  step4Completed Boolean @default(false) // Концепция
+  step5Completed Boolean @default(false) // Контент
+  step6Completed Boolean @default(false) // Запуск
+  
+  // Структура курса
+  modules     Module[]
+  
+  // Метаданные
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  publishedAt DateTime?
+  
+  @@map("courses")
+}
+
+// Модули курса
+model Module {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  
+  title       String
+  description String? 
+  order       Int      // Порядок модуля (1, 2, 3...)
+  
+  // Уроки внутри модуля
+  lessons     Lesson[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("modules")
+}
+
+// Уроки
+model Lesson {
+  id          String   @id @default(cuid())
+  moduleId    String
+  module      Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  
+  title       String
+  content     String? 
+  type        String   // video, text, task, quiz, etc.
+  order       Int
+  
+  // Задания к уроку
+  tasks       Task[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("lessons")
+}
+
+// Задания
+model Task {
+  id          String   @id @default(cuid())
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  title       String
+  description String? 
+  order       Int
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("tasks")
+}
+
+// ===== РАСПАКОВКА АВТОРА (АНКЕТА) =====
+
+model QuestionnaireResponse {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Привязка к курсу (одна анкета = один курс)
+  courseId    String?
+  
+  // Тип блока распаковки
+  section     String   // about, dilts_pyramid, product, resources, team, formats, timing, sales
+  
+  // Вопрос
+  question    String  
+  
+  // Ответ автора
+  answer      String  
+  
+  // Порядок вопроса
+  order       Int
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("questionnaire_responses")
+}
+
+// ===== УВЕДОМЛЕНИЯ =====
+
+model NotificationSettings {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Email уведомления
+  emailEnabled      Boolean  @default(true)
+  emailCourseReady  Boolean  @default(true)
+  emailTips         Boolean  @default(true)
+  
+  // SMS уведомления (опционально)
+  smsEnabled        Boolean  @default(false)
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@map("notification_settings")
+}
+
+// ===== ЗАГРУЖЕННЫЕ МАТЕРИАЛЫ КЛИЕНТА =====
+
+model UploadedFile {
+  id             String   @id @default(cuid())
+  userId         String
+  courseId       String?  // Привязка к курсу (опционально)
+  
+  // Информация о файле
+  fileName       String
+  fileType       String   // pdf, docx, pptx, txt, jpg, png, mp4
+  fileSize       Int      // в байтах
+  filePath       String   // Путь к файлу на сервере или URL
+  
+  // Анализ файла
+  summary        String?  // Краткое резюме (для всех тарифов)
+  deepAnalysis   String?  // Глубокий анализ (только CURATOR/METHODOLOGIST)
+  
+  // Метаданные анализа
+  keyTopics      String?  // JSON array: ["Тема 1", "Тема 2", ...]
+  targetAudience String?  // Описание ЦА материала
+  difficultyLevel String? // начальный, средний, продвинутый
+  recommendations String? // JSON array: ["Рек 1", "Рек 2", ...]
+  usageIdeas     String?  // JSON array для вариантов использования
+  risks          String?  // JSON array потенциальных проблем
+  
+  // Тарифный план пользователя на момент загрузки
+  userPlan       String   // BASIC, CURATOR, METHODOLOGIST
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@map("uploaded_files")
+}
+
+// ===== КОНСУЛЬТАЦИИ С МЕТОДОЛОГОМ =====
+
+model Consultation {
+  id            String   @id @default(cuid())
+  userId        String
+  
+  // Статус консультации
+  status        String   @default("requested") // requested, scheduled, completed, canceled
+  
+  // Дата и время
+  scheduledAt   DateTime?
+  duration      Int      @default(60) // в минутах
+  
+  // Тема консультации
+  topic         String? 
+  
+  // Ссылка на встречу (Zoom, Google Meet, etc.)
+  meetingLink   String?
+  
+  // Заметки методолога
+  notes         String? 
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  @@map("consultations")
+}
+
+// ===== ПОДДЕРЖКА (ЧАТ ДЛЯ ТАРИФА КУРАТОР) =====
+
+model SupportTicket {
+  id          String   @id @default(cuid())
+  userId      String
+  
+  subject     String
+  message     String  
+  status      String   @default("open") // open, in_progress, resolved, closed
+  priority    String   @default("normal") // low, normal, high, urgent
+  
+  // Ответы от поддержки
+  responses   SupportResponse[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  resolvedAt  DateTime?
+  
+  @@map("support_tickets")
+}
+
+model SupportResponse {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  
+  message   String  
+  isAdmin   Boolean  @default(false) // true = ответ от поддержки, false = от пользователя
+  
+  createdAt DateTime @default(now())
+  
+  @@map("support_responses")
+}
